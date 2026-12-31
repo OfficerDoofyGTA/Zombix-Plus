@@ -1,0 +1,15 @@
+Copyright (c) 2026 OfficerDoofy. All rights reserved.
+
+The source code in this repository is published so that everyone can check
+what the mod does.
+
+You may read it and build it for your own use.
+
+You may not, without my written permission:
+- reupload the mod or this source code, changed or unchanged
+- publish your own version based on it
+- use parts of it in another mod
+- sell it or put it behind a paywall
+
+The mod is built with the VISE SDK, which has its own license (MIT).
+See LICENSE-VISE.txt. That license covers the VISE SDK only, not this mod.
