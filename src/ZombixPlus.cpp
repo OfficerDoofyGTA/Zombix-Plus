@@ -6,13 +6,14 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 
 namespace {
-constexpr char NAME[] = "zombix-plus", VERSION[] = "0.1.1";
+constexpr char NAME[] = "zombix-plus", VERSION[] = "0.1.2";
 constexpr uint32_t ZOMBIX = 0x2D06662Eu;       // CONSUMABLE_POCKET_PILLS_001
 constexpr uint32_t CARRIED_SLOT = 0xDFB35A06u; // where the bottles you carry are
 constexpr uint32_t BUILD = 0x6AF783D4u;       // the build stamp of 1.0.2.1, the same in every port
@@ -27,8 +28,8 @@ int g_limit = 20;
 bool g_full = true;
 uint64_t g_base = 0, g_where = 0; // the game, and the address of the limit
 int64_t g_game_limit = 0;         // what the game had there
-bool g_looked = false, g_told = false;
-double g_clock = 0, g_next_limit = 0, g_next_count = 0, g_heal_at = -1;
+bool g_told = false;
+double g_clock = 0, g_next_count = 0, g_heal_at = -1;
 int64_t g_count = -1;
 uint64_t g_who = 0;
 
@@ -59,7 +60,6 @@ void settings() {
 }
 // the game's image: by its build stamp (not by its size, native ports have another one) and by the first bytes of the function that reads the item table
 void find_game() {
-    g_looked = true;
     MEMORY_BASIC_INFORMATION m{};
     uint64_t last = 0;
     for (uint64_t a = 0x10000; VirtualQuery(reinterpret_cast<void*>(a), &m, sizeof m) == sizeof m;) {
@@ -74,7 +74,6 @@ void find_game() {
         if (next <= a) break;
         a = next;
     }
-    if (!g_base) say("%s: this is not GTA VI 1.0.2.1, the carry limit stays as it is", NAME);
 }
 // the item table: entries of 0x68 bytes, sorted by the item's hash; +0x48 a list of {limit, slot}, +0x50 how many
 uint64_t find_limit() {
@@ -115,6 +114,27 @@ void keep_limit() {
         say("%s: the limit could not be written", NAME);
     }
 }
+// The game reads a save soon after it starts and cuts what you carry down to the limit it has at that moment. So the limit
+// is changed by a thread of our own, as soon as the item table is there and before any save is read.
+std::atomic<bool> g_stop{false};
+HANDLE g_early = nullptr;
+DWORD WINAPI early(void*) {
+    const uint64_t start = GetTickCount64();
+    find_game();
+    while (!g_base && !g_stop && GetTickCount64() - start < 30000) { Sleep(500); find_game(); }
+    if (!g_base) { say("%s: this is not GTA VI 1.0.2.1, the carry limit stays as it is", NAME); return 0; }
+    bool done = false;
+    while (!g_stop) { // and it stays there, in case the game loads the table again
+        const uint64_t mgr = get<uint64_t>(g_base + RVA_ITEMS);
+        if (get<uint64_t>(mgr + 0x58) && get<uint16_t>(mgr + 0x60) >= 1000) {
+            keep_limit();
+            const uint64_t at = find_limit();
+            done = at && get<int64_t>(at) == g_limit;
+        }
+        Sleep(done || GetTickCount64() - start > 180000 ? 50 : 1);
+    }
+    return 0;
+}
 int64_t carried(const vise::game::NativeInvoker& inv, const vise::NativeHandle& ped, uint64_t& who) {
     auto id = inv.try_call<int32_t>(N_INV_ID, ped);
     if (!id || *id == 0 || *id == -1) return -1;
@@ -131,8 +151,6 @@ void VISE_CALL on_tick(void*, double dt) {
     g_clock += dt;
     const vise::game::NativeInvoker inv(g_host);
     if (!inv.ready()) return;
-    if (!g_looked) find_game();
-    if (g_base && g_clock >= g_next_limit) { g_next_limit = g_clock + 2; keep_limit(); }
     if (g_clock < g_next_count) return;
     g_next_count = g_clock + 0.1;
     const auto ped = vise::game::Player::local(inv).ped();
@@ -167,12 +185,16 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     g_host = api;
     settings();
     if (const auto st = api.register_tick(&on_tick, nullptr, &g_tick); st != VISE_OK) { g_host = vise::Host{nullptr}; return st; }
+    g_stop = false;
+    g_early = CreateThread(nullptr, 0, &early, nullptr, 0, nullptr);
     say("%s: v%s loaded, up to %d bottles, full heal %s", NAME, VERSION, g_limit, g_full ? "on" : "off");
     return VISE_OK;
 }
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (!g_host || g_host.get() != host) return;
     if (vise_handle_valid(g_tick)) g_host.unregister_tick(g_tick);
+    g_stop = true;
+    if (g_early) { WaitForSingleObject(g_early, 5000); CloseHandle(g_early); g_early = nullptr; }
     if (g_where && get<int64_t>(g_where) == g_limit) wr(g_where, &g_game_limit, 8);
     g_host = vise::Host{nullptr};
 }

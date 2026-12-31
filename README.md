@@ -25,7 +25,7 @@ Please open an [issue](../../issues) or leave a comment on the mod page. For bug
 
 - Built with the VISE SDK by letilav0
 - Idea by angelcee
-- Thanks to YorkCrescentia for the report about native ports
+- Thanks to YorkCrescentia and HXjooo for their reports
 
 ## Permissions
 

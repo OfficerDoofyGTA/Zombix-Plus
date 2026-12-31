@@ -10,16 +10,17 @@ zig c++ -target x86_64-windows-gnu -std=c++20 -O2 -s -shared -I<VISE>/sdk/includ
 
 Then rename `ZombixPlus.dll` to `ZombixPlus.asi`.
 
-SHA-256 of the released `ZombixPlus.asi` (0.1.1):
+SHA-256 of the released `ZombixPlus.asi` (0.1.2):
 
 ```
-796ce0fcf360ea73cb6b2819355ca59d7e22dc5325ba849f17213acb58d44060
+e1b7ecddbd55286e101b87afd17dd2e0382e18b8e8798e33218cca420749b164
 ```
 
 ## What it does
 
 - Reads `ZombixPlus.ini` next to the plugin (`MaxBottles`, `FullHeal`).
 - Checks that the game is version 1.0.2.1, by its build stamp and by the code that reads the item table. Otherwise the carry limit is left alone.
+- Does this in a small thread right after the start, because the game cuts what you carry down to the limit it has when it reads the save.
 - Changes one number in the game's memory: how many bottles of Zombix you can carry. The original value is put back when the plugin is unloaded.
 - Fills your health after you use a Zombix.
 - Writes a few lines to the VISE log.
